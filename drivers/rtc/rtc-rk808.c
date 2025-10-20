@@ -138,6 +138,8 @@ static int rk808_rtc_readtime(struct device *dev, struct rtc_time *tm)
 	tm->tm_wday = bcd2bin(rtc_data[6] & WEEKS_REG_MSK);
 	rockchip_to_gregorian(tm);
 	dev_dbg(dev, "RTC date/time %ptRd(%d) %ptRt\n", tm, tm->tm_wday, tm);
+	dev_err(dev, "RTC wday %d, year %d, mon %d, mday %d, hour %d, min %d, sec %d\n",
+		tm->tm_wday, tm->tm_year, tm->tm_mon, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
 
 	return ret;
 }
@@ -159,6 +161,8 @@ static int rk808_rtc_set_time(struct device *dev, struct rtc_time *tm)
 	rtc_data[5] = bin2bcd(tm->tm_year - 100);
 	rtc_data[6] = bin2bcd(tm->tm_wday);
 
+	dev_err(dev, "set RTC2 wday %d, year %d, mon %d, mday %d, hour %d, min %d, sec %d\n",
+		tm->tm_wday, tm->tm_year, tm->tm_mon, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
 	/* Stop RTC while updating the RTC registers */
 	ret = regmap_update_bits(rk808_rtc->regmap, rk808_rtc->creg->ctrl_reg,
 				 BIT_RTC_CTRL_REG_STOP_RTC_M,
@@ -181,6 +185,7 @@ static int rk808_rtc_set_time(struct device *dev, struct rtc_time *tm)
 		dev_err(dev, "Failed to update RTC control: %d\n", ret);
 		return ret;
 	}
+	dev_err(dev, "success\n");
 	return 0;
 }
 
