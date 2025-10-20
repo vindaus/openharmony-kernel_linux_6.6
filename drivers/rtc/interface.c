@@ -135,6 +135,9 @@ int rtc_set_time(struct rtc_device *rtc, struct rtc_time *tm)
 	if (err)
 		return err;
 
+	printk("[%s] set RTC wday %d, year %d, mon %d, mday %d, hour %d, min %d, sec %d\n", __func__,
+		tm->tm_wday, tm->tm_year, tm->tm_mon, tm->tm_mday, tm->tm_hour, tm->tm_min, tm->tm_sec);
+
 	rtc_subtract_offset(rtc, tm);
 
 #ifdef CONFIG_RTC_INTF_DEV_UIE_EMUL

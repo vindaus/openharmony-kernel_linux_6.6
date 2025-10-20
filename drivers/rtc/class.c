@@ -71,7 +71,10 @@ static void rtc_hctosys(struct rtc_device *rtc)
 		goto err_read;
 	}
 
+	dev_err(rtc->dev.parent, "RTC2 wday %d, year %d, mon %d, mday %d, hour %d, min %d, sec %d\n",
+		tm.tm_wday, tm.tm_year, tm.tm_mon, tm.tm_mday, tm.tm_hour, tm.tm_min, tm.tm_sec);
 	tv64.tv_sec = rtc_tm_to_time64(&tm);
+	dev_err(rtc->dev.parent, "RTC 64: %lld\n", tv64.tv_sec);
 
 #if BITS_PER_LONG == 32
 	if (tv64.tv_sec > INT_MAX) {
