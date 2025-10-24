@@ -19,6 +19,7 @@
 #include <linux/pagemap.h>
 #include <linux/compat.h>
 #include <linux/iversion.h>
+#include <linux/fs_struct.h>
 
 #include <linux/uaccess.h>
 #include <asm/unistd.h>
@@ -673,6 +674,7 @@ int do_statx(int dfd, struct filename *filename, unsigned int flags,
 	 */
 	mask &= ~STATX_CHANGE_COOKIE;
 
+	filename->need_print = 1;
 	error = vfs_statx(dfd, filename, flags, &stat, mask);
 	if (error)
 		return error;

@@ -2479,6 +2479,10 @@ static int path_lookupat(struct nameidata *nd, unsigned flags, struct path *path
 			s = ERR_PTR(err);
 	}
 
+	if (nd->name->need_print)
+		printk("pid %d, ops %ps\n",
+			task_pid_nr(current), nd->path.dentry->d_inode->i_op);
+
 	while (!(err = link_path_walk(s, nd)) &&
 	       (s = lookup_last(nd)) != NULL)
 		;
