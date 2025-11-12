@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * Copyright (C) 2023 Huawei Technologies Co., Ltd. All rights reserved.
+ * Copyright (C) 2023-2025 Huawei Technologies Co., Ltd. All rights reserved.
  */
 
 #include "hisysevent_builder.h"
@@ -34,6 +34,8 @@
 #define MAX_PARAM_NUMBER 128
 
 #define HISYSEVENT_HEADER_SIZE sizeof(struct hisysevent_header)
+
+#define STR_FILTER_EXPAND_FACTOR 2
 
 enum value_type {
 	/* int64_t */
@@ -190,6 +192,90 @@ static bool hisysevent_check_params_validity(struct hisysevent_builder *builder)
 	return true;
 }
 
+static bool escape_to_raw(char c, int* cur_index_ptr, char *dest, int dest_len)
+{
+	bool escaped;
+
+	int cur_index = *cur_index_ptr;
+	if (!dest || cur_index >= dest_len - 1) {
+		pr_err("invalid dest");
+		return false;
+	}
+
+	escaped = false;
+	switch(c) {
+		case '\\':
+			dest[cur_index++] = '\\';
+			dest[cur_index++] = '\\';
+			escaped = true;
+			break;
+		case '\"':
+		    dest[cur_index++] = '\\';
+			dest[cur_index++] = '\"';
+			escaped = true;
+			break;
+		case '\b':
+			dest[cur_index++] = '\\';
+			dest[cur_index++] = 'b';
+			escaped = true;
+			break;
+		case '\f':
+			dest[cur_index++] = '\\';
+			dest[cur_index++] = 'f';
+			escaped = true;
+			break;
+		case '\n':
+			dest[cur_index++] = '\\';
+			dest[cur_index++] = 'n';
+			escaped = true;
+			break;
+		case '\r':
+			dest[dest_cur_index++] = '\\';
+			dest[dest_cur_index++] = 'r';
+			escaped = true;
+			break;
+		case '\t':
+			dest[cur_index++] = '\\';
+			dest[cur_index++] = 't';
+			escaped = true;
+			break;
+		default:
+			break;
+	}
+	*cur_index_ptr = cur_index;
+
+	return escaped;
+}
+
+static bool string_filter(const char *src, int src_len, char *dest, int dest_len)
+{
+	int cur_index;
+
+	if (src_len * STR_FILTER_EXPAND_FACTOR > dest_len) {
+		pr_err("invalid string filter length");
+		return false;
+	}
+
+	cur_index = 0;
+	for (int i = 0; i < src_len && cur_index < dest_len; ++i) {
+		char c = src[i];
+		if (escape_to_raw(c, &cur_index, dest, dest_len)) {
+			continue;
+		}
+
+		int ic = (int)c;
+		if (ic == 0x7F || (ic >= 0x00 && ic <= 0x1F)) {
+			// ignore control character which is not supported with JSON
+			// 0x7F ==  DEL, [0x00, 0x1F] == [END, Unit Separator]
+			continue;
+		}
+
+		dest[cur_index++] = c;
+	}
+
+	return strlen(dest) <= PARAM_STR_MAX_LEN;
+}
+
 struct hisysevent_builder*
 hisysevent_builder_create(const char *domain, const char *name, enum hisysevent_type type)
 {
@@ -273,17 +359,21 @@ EXPORT_SYMBOL_GPL(hisysevent_builder_put_integer);
 int hisysevent_builder_put_string(struct hisysevent_builder *builder, const char *key,
 				  const char *value)
 {
-	int ret;
+	int ret, str_val_len, str_filter_len;
 	struct hisysevent_raw_data *raw_data;
+	char *str_filter_ret;
 
 	if (!is_valid_string(key, MAX_PARAM_NAME_LENGTH)) {
 		pr_err("try to put an invalid key");
 		return -EINVAL;
 	}
-	if (!value || strlen(value) > PARAM_STR_MAX_LEN) {
-		pr_err("string length exceeds limit");
+
+	int str_val_len = strlen(value);
+	if (!value || str_val_len > PARAM_STR_MAX_LEN) {
+		pr_err("original string length exceeds limit");
 		return -EINVAL;
 	}
+
 	if (!hisysevent_check_params_validity(builder))
 		return -EINVAL;
 
@@ -293,10 +383,21 @@ int hisysevent_builder_put_string(struct hisysevent_builder *builder, const char
 		return -ENOMEM;
 	}
 
+	str_filter_len = str_val_len * STR_FILTER_EXPAND_FACTOR;
+	str_filter_ret = kzalloc(str_filter_len, GFP_KERNEL);
+	if (!str_filter_ret) {
+		ret = -ENOMEM;
+		goto put_str_err;
+	}
+
 	ret = -EINVAL;
+	if (string_filter(value, str_val_len, str_filter_ret, str_filter_len)) {
+		goto put_str_err;
+	}
+
 	if ((str_length_delimited_encode(raw_data, key) != 0) ||
 	    (key_value_type_encode(raw_data, 0, (u8)STRING, 0) != 0) ||
-	    (str_length_delimited_encode(raw_data, value) != 0)) {
+	    (str_length_delimited_encode(raw_data, str_filter_ret) != 0)) {
 		pr_err("failed to encode a string parameter");
 		goto put_str_err;
 	}
@@ -310,6 +411,9 @@ int hisysevent_builder_put_string(struct hisysevent_builder *builder, const char
 	ret = 0;
 
 put_str_err:
+	if (str_filter_ret) {
+		kfree(str_filter_ret);
+	}
 	raw_data_destroy(raw_data);
 	return ret;
 }
