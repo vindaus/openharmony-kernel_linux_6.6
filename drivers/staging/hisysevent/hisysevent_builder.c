@@ -35,8 +35,6 @@
 
 #define HISYSEVENT_HEADER_SIZE sizeof(struct hisysevent_header)
 
-#define STR_FILTER_EXPAND_FACTOR 2
-
 enum value_type {
 	/* int64_t */
 	INT64 = 8,
@@ -192,10 +190,24 @@ static bool hisysevent_check_params_validity(struct hisysevent_builder *builder)
 	return true;
 }
 
-static bool escape_to_raw(char c, int* cur_index_ptr, char *dest, int dest_len)
+static bool escape_to_raw(char c, size_t *cur_index_ptr, char *dest, size_t dest_len)
 {
-	int cur_index;
-	bool escaped;
+	static const struct {
+		char original;
+		char escaped;
+	} escape_table[] = {
+		{'\\', '\\'},
+		{'\"', '\"'},
+		{'\b', 'b'},
+		{'\f', 'f'},
+		{'\n', 'n'},
+		{'\r', 'r'},
+		{'\t', 't'},
+	};
+
+	bool escaped_ret;
+	int ic;
+	size_t cur_index;
 
 	cur_index = *cur_index_ptr;
 	if (!dest || cur_index >= dest_len - 1) {
@@ -203,78 +215,70 @@ static bool escape_to_raw(char c, int* cur_index_ptr, char *dest, int dest_len)
 		return false;
 	}
 
-	escaped = true;
-	switch(c) {
-		case '\\':
+	escaped_ret = false;
+	for (size_t i = 0;  i < ARRAY_SIZE(escape_table); ++i) {
+		if (c == escape_table[i].original) {
 			dest[cur_index++] = '\\';
-			dest[cur_index++] = '\\';
+			dest[cur_index++] = escape_table[i].escaped;
+			escaped_ret = true;
 			break;
-		case '\"':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = '\"';
-			break;
-		case '\b':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = 'b';
-			break;
-		case '\f':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = 'f';
-			break;
-		case '\n':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = 'n';
-			break;
-		case '\r':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = 'r';
-			break;
-		case '\t':
-			dest[cur_index++] = '\\';
-			dest[cur_index++] = 't';
-			break;
-		default:
-			escaped = false;
-			break;
+		}
 	}
-	*cur_index_ptr = cur_index;
 
-	return escaped;
+	ic = (int)c;
+	if (ic == 0x7F || (ic >= 0x00 && ic <= 0x1F)) {
+		// ignore control character which is not supported with JSON
+		// 0x7F ==  DEL, [0x00, 0x1F] == [END, Unit Separator]
+		escaped_ret = true;
+	}
+
+	*cur_index_ptr = cur_index;
+	return escaped_ret;
 }
 
-static bool string_filter(const char *src, int src_len, char *dest, int dest_len)
+static void string_filter(const char *src, size_t src_len, char *dest, size_t dest_len)
 {
-	int cur_index, ic;
-	char c;
+	size_t cur_index;
 
-	if (!src || !dest) {
-		pr_err("invalid string to filter");
-		return false;
-	}
-
-	if (src_len * STR_FILTER_EXPAND_FACTOR > dest_len) {
-		pr_err("invalid length of filter string");
-		return false;
+	if (!dest) {
+		pr_err("invalid dest string");
+		return;
 	}
 
 	cur_index = 0;
-	for (int i = 0; i < src_len && cur_index < dest_len; ++i) {
-		c = src[i];
-		if (escape_to_raw(c, &cur_index, dest, dest_len)) {
+	for (size_t i = 0; i < src_len && cur_index < dest_len; ++i) {
+		if (escape_to_raw(src[i], &cur_index, dest, dest_len))
 			continue;
-		}
+		dest[cur_index++] = src[i];
+	}
+}
+
+static bool check_need_string_filter(const char *src, size_t src_len,
+				     size_t *escape_char_cnt_ptr,
+				     size_t *unsupport_char_cnt_ptr)
+{
+	char c;
+	int ic;
+	size_t escape_char_cnt, unsupport_char_cnt;
+
+	escape_char_cnt = *escape_char_cnt_ptr;
+	unsupport_char_cnt = *unsupport_char_cnt_ptr;
+
+	for (size_t i = 0; i < src_len; ++i) {
+		c = src[i];
+		if (c == '\\' || c == '\"' || c == '\b' || c == '\f' || c == '\n' ||
+		    c == '\r' || c == '\t')
+			escape_char_cnt++;
 
 		ic = (int)c;
-		if (ic == 0x7F || (ic >= 0x00 && ic <= 0x1F)) {
-			// ignore control character which is not supported with JSON
-			// 0x7F ==  DEL, [0x00, 0x1F] == [END, Unit Separator]
-			continue;
-		}
-
-		dest[cur_index++] = c;
+		if (ic == 0x7F || (ic >= 0x00 && ic <= 0x1F))
+			unsupport_char_cnt++;
 	}
 
-	return strlen(dest) <= PARAM_STR_MAX_LEN;
+	*escape_char_cnt_ptr = escape_char_cnt;
+	*unsupport_char_cnt_ptr = unsupport_char_cnt;
+
+	return escape_char_cnt > 0 || unsupport_char_cnt > 0;
 }
 
 struct hisysevent_builder*
@@ -360,45 +364,54 @@ EXPORT_SYMBOL_GPL(hisysevent_builder_put_integer);
 int hisysevent_builder_put_string(struct hisysevent_builder *builder, const char *key,
 				  const char *value)
 {
-	int ret, str_val_len, str_filter_len;
+	int ret;
 	struct hisysevent_raw_data *raw_data;
-	char *str_filter_ret;
+	char *str_filter_val;
+	size_t str_val_len, escape_char_cnt, unsupport_char_cnt, str_filter_val_len;
+
+	if (!hisysevent_check_params_validity(builder))
+		return -EINVAL;
 
 	if (!is_valid_string(key, MAX_PARAM_NAME_LENGTH)) {
 		pr_err("try to put an invalid key");
 		return -EINVAL;
 	}
 
-	str_val_len = strlen(value);
-	if (!value || str_val_len > PARAM_STR_MAX_LEN) {
-		pr_err("original string length exceeds limit");
+	if (!value) {
+		pr_err("invalue string value");
 		return -EINVAL;
 	}
 
-	if (!hisysevent_check_params_validity(builder))
+	str_val_len = strlen(value);
+	if (str_val_len > PARAM_STR_MAX_LEN) {
+		pr_err("string length exceeds limit");
 		return -EINVAL;
+	}
+
+	ret = -EINVAL;
+	str_filter_val = NULL;
+	if (check_need_string_filter(value, str_val_len, escape_char_cnt, unsupport_char_cnt)) {
+		str_filter_val_len = str_val_len + escape_char_cnt - unsupport_char_cnt;
+		str_filter_val_len++; // reserve memory for '\0'
+		str_filter_val = kzalloc(str_filter_val_len, GFP_KERNEL);
+		string_filter(value, str_val_len, str_filter_val, str_filter_val_len);
+	}
+	if (str_filter_val && strlen(str_filter_val) > PARAM_STR_MAX_LEN) {
+		pr_err("string length exceeds limit");
+		goto put_str_err;
+	}
 
 	raw_data = raw_data_create();
 	if (!raw_data) {
 		pr_err("failed to create raw data for a new string parameter");
-		return -ENOMEM;
-	}
-
-	str_filter_len = str_val_len * STR_FILTER_EXPAND_FACTOR;
-	str_filter_ret = kzalloc(str_filter_len, GFP_KERNEL);
-	if (!str_filter_ret) {
 		ret = -ENOMEM;
-		goto put_str_err;
-	}
-
-	ret = -EINVAL;
-	if (!string_filter(value, str_val_len, str_filter_ret, str_filter_len)) {
 		goto put_str_err;
 	}
 
 	if ((str_length_delimited_encode(raw_data, key) != 0) ||
 	    (key_value_type_encode(raw_data, 0, (u8)STRING, 0) != 0) ||
-	    (str_length_delimited_encode(raw_data, str_filter_ret) != 0)) {
+	    (str_length_delimited_encode(raw_data,
+		    (str_filter_val ? str_filter_val : value)) != 0)) {
 		pr_err("failed to encode a string parameter");
 		goto put_str_err;
 	}
@@ -412,9 +425,7 @@ int hisysevent_builder_put_string(struct hisysevent_builder *builder, const char
 	ret = 0;
 
 put_str_err:
-	if (str_filter_ret) {
-		kfree(str_filter_ret);
-	}
+	kfree(str_filter_val);
 	raw_data_destroy(raw_data);
 	return ret;
 }
