@@ -26,6 +26,7 @@
  */
 int ___ratelimit(struct ratelimit_state *rs, const char *func)
 {
+	return 1;
 	/* Paired with WRITE_ONCE() in .proc_handler().
 	 * Changing two values seperately could be inconsistent
 	 * and some message could be lost.  (See: net_ratelimit_state).
