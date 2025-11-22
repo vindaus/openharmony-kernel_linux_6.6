@@ -1622,6 +1622,15 @@ static int inetdev_event(struct notifier_block *this, unsigned long event,
 	case NETDEV_DOWN:
 		ip_mc_down(in_dev);
 		break;
+	case NETDEV_CHANGE:
+		if(!(dev_get_flags(dev) & (IFF_RUNNING | IFF_LOWER_UP))){
+			struct in_ifaddr *ifaddr;
+			while ((ifaddr = rtnl_dereference(in_dev->ifa_list)) != NULL) {
+				inet_del_ifa(in_dev, &in_dev->ifa_list, 0);
+				inet_free_ifa(ifaddr);
+			}
+		}		
+		break;
 	case NETDEV_PRE_TYPE_CHANGE:
 		ip_mc_unmap(in_dev);
 		break;
