@@ -68,6 +68,9 @@ static int sharefs_fill_super(struct super_block *sb, void *data, int silent)
 
 	sb->s_op = &sharefs_sops;
 
+	err = sharefs_parse_options(sb->s_fs_info, raw_data);
+	if (err)
+		goto out_pput;
 	/* get a new inode and allocate our root dentry */
 	inode = sharefs_iget(sb, d_inode(lower_path.dentry));
 	if (IS_ERR(inode)) {
@@ -81,10 +84,6 @@ static int sharefs_fill_super(struct super_block *sb, void *data, int silent)
 		goto out_pput;
 	}
 	d_set_d_op(sb->s_root, &sharefs_dops);
-
-	err = sharefs_parse_options(sb->s_fs_info, raw_data);
-	if (err)
-		goto out_pput;
 
 	/* link the upper and lower dentries */
 	sb->s_root->d_fsdata = NULL;
