@@ -109,9 +109,15 @@ struct inode *sharefs_iget(struct super_block *sb, struct inode *lower_inode)
 
 	atomic64_inc(&inode->i_version);
 
+	struct sharefs_sb_info *sbi = SHAREFS_SB(sb);
+
 	/* use different set of inode ops for symlinks & directories */
-	if (S_ISDIR(lower_inode->i_mode))
-		inode->i_op = &sharefs_dir_iops;
+	if (sbi && S_ISDIR(lower_inode->i_mode))
+		if (sbi->override_support_delete) {
+			inode->i_op = &sharefs_dir_override_iops;
+		} else {
+			inode->i_op = &sharefs_dir_iops;
+		}
 	else if (S_ISLNK(lower_inode->i_mode))
 		inode->i_op = &sharefs_symlink_iops;
 	else
@@ -291,20 +297,9 @@ struct dentry *sharefs_lookup(struct inode *dir, struct dentry *dentry,
 	int err;
 	struct dentry *ret, *parent;
 	struct path lower_parent_path;
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
-	const struct cred *saved_cred = NULL;
-	__u16 permission;
-#endif
 
 	parent = dget_parent(dentry);
 	sharefs_get_lower_path(parent, &lower_parent_path);
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
-	saved_cred = sharefs_override_file_fsids(dir, &permission);
-	if (!saved_cred) {
-		ret = ERR_PTR(-ENOMEM);
-		goto out_err;
-	}
-#endif
 
 	/* allocate dentry private data.  We free it in ->d_release */
 	err = new_dentry_private_data(dentry);
@@ -328,10 +323,53 @@ struct dentry *sharefs_lookup(struct inode *dir, struct dentry *dentry,
 				sharefs_lower_inode(d_inode(parent)));
 	fixup_perm_from_level(d_inode(parent), dentry);
 out:
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
+	sharefs_put_lower_path(parent, &lower_parent_path);
+	dput(parent);
+	return ret;
+}
+
+
+struct dentry *sharefs_override_lookup(struct inode *dir, struct dentry *dentry,
+			     unsigned int flags)
+{
+	int err;
+	struct dentry *ret, *parent;
+	struct path lower_parent_path;
+	const struct cred *saved_cred = NULL;
+	__u16 permission;
+
+	parent = dget_parent(dentry);
+	sharefs_get_lower_path(parent, &lower_parent_path);
+	saved_cred = sharefs_override_file_fsids(dir, &permission);
+	if (!saved_cred) {
+		ret = ERR_PTR(-ENOMEM);
+		goto out_err;
+	}
+
+	/* allocate dentry private data.  We free it in ->d_release */
+	err = new_dentry_private_data(dentry);
+	if (err) {
+		ret = ERR_PTR(err);
+		goto out;
+	}
+	ret = __sharefs_lookup(dentry, flags, &lower_parent_path);
+	if (IS_ERR(ret)) {
+		sharefs_err("sharefs_lookup error!");
+		goto out;
+	}
+
+	if (ret)
+		dentry = ret;
+	if (d_inode(dentry))
+		fsstack_copy_attr_times(d_inode(dentry),
+					sharefs_lower_inode(d_inode(dentry)));
+	/* update parent directory's atime */
+	fsstack_copy_attr_atime(d_inode(parent),
+				sharefs_lower_inode(d_inode(parent)));
+	// fixup_perm_from_level(d_inode(parent), dentry);
+out:
 	sharefs_revert_fsids(saved_cred);
 out_err:
-#endif
 	sharefs_put_lower_path(parent, &lower_parent_path);
 	dput(parent);
 	return ret;
