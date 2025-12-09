@@ -10,9 +10,7 @@
  */
 
 #include "sharefs.h"
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
 #include "authentication.h"
-#endif
 
 static int sharefs_getattr(struct mnt_idmap *idmap, const struct path *path, struct kstat *stat, 
                           u32 request_mask, unsigned int flags)
@@ -76,7 +74,19 @@ static int sharefs_permission(struct mnt_idmap *idmap, struct inode *inode, int 
 	return -EACCES;
 }
 
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
+static int sharefs_override_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
+{
+	unsigned short mode = inode->i_mode;
+	kuid_t cur_uid = current_fsuid();
+	if (uid_eq(cur_uid, ROOT_UID))
+		return 0;
+
+	if ((mask & ~mode & (MAY_READ | MAY_WRITE | MAY_EXEC)) == 0)
+		return 0;
+
+	return -EACCES;
+}
+
 static int sharefs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
 			 umode_t mode, bool want_excl)
 {
@@ -269,7 +279,6 @@ out:
 	sharefs_put_lower_path(new_dentry, &lower_new_path);
 	return err;
 }
-#endif
 
 static int sharefs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *ia)
 {
@@ -358,14 +367,26 @@ const struct inode_operations sharefs_dir_iops = {
 	.permission	= sharefs_permission,
 	.getattr	= sharefs_getattr,
 	.listxattr	= sharefs_listxattr,
-	.setattr	= sharefs_setattr,
 #ifdef CONFIG_SHAREFS_SUPPORT_WRITE
+	.unlink		= NULL,
+	.rmdir		= NULL,
+	.rename		= NULL,
+	.create		= NULL,
+	.mkdir		= NULL,
+	.setattr	= NULL,
+#endif
+};
+
+const struct inode_operations sharefs_dir_override_iops = {
+	.lookup		= sharefs_override_lookup,
+	.permission	= sharefs_override_permission,
+	.getattr	= sharefs_getattr,
+	.listxattr	= sharefs_listxattr,
 	.unlink		= sharefs_unlink,
 	.rmdir		= sharefs_rmdir,
 	.rename		= sharefs_rename,
 	.create		= sharefs_create,
 	.mkdir		= sharefs_mkdir,
-#endif
 };
 
 const struct inode_operations sharefs_main_iops = {
