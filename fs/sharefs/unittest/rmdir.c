@@ -1,0 +1,67 @@
+#include "ft_test.h"
+#include <stdlib.h>
+
+int test_sharefs_unlink(void)
+{
+  ft_test_start();
+  ft_shell("rm -rf /data/sharefs_test1");
+  ft_shell("rm -rf /data/sharefs_test2");
+  ft_shell("mkdir  /data/sharefs_test1");
+  ft_shell("mkdir /data/sharefs_test2");
+  ft_shell("mount -t sharefs -o override_support_delete -o userid=100 /data/sharefs_test1 /data/sharefs_test2");
+  ft_test(sharefs_rmdir_01, "test sharefs_rmdir_01");
+  ft_test(sharefs_rmdir_02, "test sharefs_rmdir_02");
+  ft_test(sharefs_rmdir_03, "test sharefs_rmdir_03");
+  ft_test(sharefs_rmdir_04, "test sharefs_rmdir_04");
+
+  ft_test_end();
+}
+
+// directory is not exist
+int sharefs_rmdir_01(void)
+{
+  int ret;
+
+  ft_call(rmdir, "/data/sharefs_test2/test_dir", 0);
+  return 0;
+errout:
+  return -1;
+}
+
+// directory is exist
+int sharefs_rmdir_02(void)
+{
+  int ret;
+
+  ft_call(mkdir, "/data/sharefs_test2/test_dir", 0);
+  ft_call(unlink, "/data/sharefs_test2/test_dir", 0);
+  return 0;
+errout:
+  return -1;
+}
+
+// directory is exist and rmdir twice
+int sharefs_rmdir_03(void)
+{
+  int ret;
+
+  ft_call(mkdir, "/data/sharefs_test2/test_dir", 0);
+  ft_call(rmdir, "/data/sharefs_test2/test_dir", 0);
+  ft_call(rmdir, "/data/sharefs_test2/test_dir", 0);
+  return 0;
+errout:
+  return -1;
+}
+
+// directory is exist and have file
+int sharefs_rmdir_04(void)
+{
+  int ret;
+
+  ft_call(mkdir, "/data/sharefs_test2/test_dir", 0);
+  ft_call(touch, "/data/sharefs_test2/test_dir/test.txt", 0);
+  ft_call(rmdir, "/data/sharefs_test2/test_dir", 0);
+  return 0;
+errout:
+  return -1;
+}

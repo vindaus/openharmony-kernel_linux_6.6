@@ -389,6 +389,9 @@ static void dentry_unlink_inode(struct dentry * dentry)
 	__releases(dentry->d_lock)
 	__releases(dentry->d_inode->i_lock)
 {
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+				printk(KERN_ERR	"CJ dentry_unlink_inode: begin dentry:%pd:%p\n", dentry, dentry);
+		}
 	struct inode *inode = dentry->d_inode;
 
 	raw_write_seqcount_begin(&dentry->d_seq);
@@ -397,12 +400,25 @@ static void dentry_unlink_inode(struct dentry * dentry)
 	raw_write_seqcount_end(&dentry->d_seq);
 	spin_unlock(&dentry->d_lock);
 	spin_unlock(&inode->i_lock);
-	if (!inode->i_nlink)
+	if (!inode->i_nlink) {
 		fsnotify_inoderemove(inode);
-	if (dentry->d_op && dentry->d_op->d_iput)
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+				printk(KERN_ERR	"CJ dentry_unlink_inode: fsnotify_inoderemove ok dentry:%pd:%p\n", dentry, dentry);
+		}
+	}
+	if (dentry->d_op && dentry->d_op->d_iput) {
 		dentry->d_op->d_iput(dentry, inode);
-	else
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+			printk(KERN_ERR	"CJ dentry_unlink_inode: d_op->d_iput \n");
+		}
+		
+	} else {
 		iput(inode);
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+			printk(KERN_ERR	"CJ dentry_unlink_inode: iput dentry:%pd:%p\n", dentry,dentry);
+		}
+	}
+
 }
 
 /*
@@ -508,6 +524,9 @@ static void ___d_drop(struct dentry *dentry)
 void __d_drop(struct dentry *dentry)
 {
 	if (!d_unhashed(dentry)) {
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+			printk(KERN_ERR	"CJ __d_drop: dentry:%pd, dentry:%p remove hashtab, hash is:%d\n", dentry, dentry, dentry->d_name.hash);
+		}
 		___d_drop(dentry);
 		dentry->d_hash.pprev = NULL;
 		write_seqcount_invalidate(&dentry->d_seq);
@@ -1735,10 +1754,14 @@ void d_invalidate(struct dentry *dentry)
 	spin_unlock(&dentry->d_lock);
 
 	/* Negative dentries can be dropped without further checks */
-	if (!dentry->d_inode)
+	if (!dentry->d_inode) {
+		printk(KERN_ERR	"CJ sharefs_unlink: Negative dentries\n");
 		return;
+	}
+
 
 	shrink_dcache_parent(dentry);
+printk(KERN_ERR	"CJ sharefs_unlink: shrink_dcache_parent end\n");
 	for (;;) {
 		struct dentry *victim = NULL;
 		d_walk(dentry, &victim, find_submount);
@@ -2458,6 +2481,10 @@ EXPORT_SYMBOL(d_lookup);
  */
 struct dentry *__d_lookup(const struct dentry *parent, const struct qstr *name)
 {
+	if (strcmp(name->name, "test1.txt") == 0) {
+	printk(KERN_ERR	"CJ __d_lookup: begin dentry:%pd dentry:%p \n", parent, parent);
+	}
+
 	unsigned int hash = name->hash;
 	struct hlist_bl_head *b = d_hash(hash);
 	struct hlist_bl_node *node;
@@ -2499,6 +2526,10 @@ struct dentry *__d_lookup(const struct dentry *parent, const struct qstr *name)
 
 		if (!d_same_name(dentry, parent, name))
 			goto next;
+		
+	if (strcmp(name->name, "test1.txt") == 0) {
+  printk(KERN_ERR	"CJ __d_lookup: dentry:%pd dentry:%p hash:%d, name:%s\n", dentry, dentry, hash, name->name);
+	}
 
 		dentry->d_lockref.count++;
 		found = dentry;
@@ -2569,6 +2600,9 @@ void d_delete(struct dentry * dentry)
 	if (dentry->d_lockref.count == 1) {
 		dentry->d_flags &= ~DCACHE_CANT_MOUNT;
 		dentry_unlink_inode(dentry);
+		if (strcmp(dentry->d_iname, "test1.txt") == 0) {
+			printk(KERN_ERR	"CJ d_delete: dentry->d_lockref.count == 1\n");
+		}
 	} else {
 		__d_drop(dentry);
 		spin_unlock(&dentry->d_lock);

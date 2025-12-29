@@ -66,6 +66,7 @@ int sharefs_parse_options(struct sharefs_sb_info *sbi, const char *data)
 			sbi->override = true;
 			break;
 		case OPT_OVERRIDE_SUPPORT_DELETE:
+			printk(KERN_ERR	"lzyDebug sharefs: case OPT_OVERRIDE_SUPPORT_DELETE\n");
 			sbi->override_support_delete = true;
 			break;
 		default:
@@ -106,6 +107,7 @@ static void sharefs_put_super(struct super_block *sb)
 
 static int sharefs_statfs(struct dentry *dentry, struct kstatfs *buf)
 {
+	printk(KERN_ERR	" CJ Debug sharefs: sharefs_statfs start\n");
 	int err;
 	struct path lower_path;
 
@@ -115,7 +117,7 @@ static int sharefs_statfs(struct dentry *dentry, struct kstatfs *buf)
 
 	/* set return buf to our f/s to avoid confusing user-level utils */
 	buf->f_type = SHAREFS_SUPER_MAGIC;
-
+	printk(KERN_ERR	"CJ Debug sharefs: sharefs_statfs end\n");
 	return err;
 }
 

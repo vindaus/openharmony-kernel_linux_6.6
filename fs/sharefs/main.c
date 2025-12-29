@@ -68,6 +68,12 @@ static int sharefs_fill_super(struct super_block *sb, void *data, int silent)
 
 	sb->s_op = &sharefs_sops;
 
+	printk(KERN_ERR	"CJ Debug sharefs: sharefs_parse_options\n");
+	err = sharefs_parse_options(sb->s_fs_info, raw_data);
+	if (err)
+		goto out_pput;
+
+	printk(KERN_ERR	"CJ Debug sharefs: sharefs_iget start\n");
 	/* get a new inode and allocate our root dentry */
 	inode = sharefs_iget(sb, d_inode(lower_path.dentry));
 	if (IS_ERR(inode)) {

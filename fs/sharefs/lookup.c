@@ -207,6 +207,10 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 				      unsigned int flags,
 				      struct path *lower_parent_path)
 {
+	if (dentry) {
+	printk(KERN_ERR	"CJ __sharefs_lookup: begin! upper d_flags:%d \n", dentry->d_flags);
+	}
+
 	int err = 0;
 	struct vfsmount *lower_dir_mnt;
 	struct dentry *lower_dir_dentry = NULL;
@@ -218,7 +222,9 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 
 	/* must initialize dentry operations */
 	d_set_d_op(dentry, &sharefs_dops);
-
+	if (dentry) {
+	printk(KERN_ERR	"CJ __sharefs_lookup: d_set_d_op end! dentry:%pd:%p upper d_flags:%08x \n",dentry, dentry,dentry->d_flags);
+	}
 	if (IS_ROOT(dentry))
 		goto out;
 
@@ -228,6 +234,8 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 	lower_dir_dentry = lower_parent_path->dentry;
 	lower_dir_mnt = lower_parent_path->mnt;
 
+	printk(KERN_ERR	"CJ __sharefs_lookup:xxx lower_dir_dentry:%pd:%p  \n",lower_dir_dentry, lower_dir_dentry);
+
 	/* Use vfs_path_lookup to check if the dentry exists or not */
 	err = vfs_path_lookup(lower_dir_dentry, lower_dir_mnt, name, 0,
 			      &lower_path);
@@ -236,8 +244,10 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 		sharefs_set_lower_path(dentry, &lower_path);
 		ret_dentry =
 			__sharefs_interpose(dentry, dentry->d_sb, &lower_path);
+		printk(KERN_ERR "CJ __sharefs_lookup: 001,ret_dentry:%pd, %p\n", ret_dentry, ret_dentry);
 		if (IS_ERR(ret_dentry)) {
 			err = PTR_ERR(ret_dentry);
+			printk(KERN_ERR "CJ __sharefs_lookup: 002, error:%d\n", err);
 			 /* path_put underlying path on error */
 			sharefs_put_reset_lower_path(dentry);
 		}
@@ -247,35 +257,44 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 	 * We don't consider ENOENT an error, and we want to return a
 	 * negative dentry.
 	 */
-	if (err && err != -ENOENT)
+	if (err && err != -ENOENT) {
+		printk(KERN_ERR "CJ __sharefs_lookup: 003, error:%d\n", err);
 		goto out;
+	}
+		
 
 	/* instantiate a new negative dentry */
 	this.name = name;
 	this.len = strlen(name);
 	this.hash = full_name_hash(lower_dir_dentry, this.name, this.len);
+printk(KERN_ERR "CJ __sharefs_lookup: d_lookup, begin, hash is:%d, name:%s\n", this.hash, this.name);
 	lower_dentry = d_lookup(lower_dir_dentry, &this);
+	if (dentry && lower_dentry) {
+printk(KERN_ERR	"CJ __sharefs_lookup: upper d_flags:%08x , lower:d_flags:%08x, \n",	dentry->d_flags, lower_dentry->d_flags);
+	}
 
+printk(KERN_ERR "CJ __sharefs_lookup: d_lookup, end, lower_dentry:%pd:%p\n", lower_dentry, lower_dentry);
 	
 	if (lower_dentry) {
-		if (!lower_dentry->d_inode) {
-			printk(KERN_ERR "lzyDebug sharefs: d_lookup found negative dentry, creating new dentry\n");
-			dput(lower_dentry);
-			lower_dentry = NULL;
-		} else if (lower_dentry->d_inode->i_nlink == 0) {
-			printk(KERN_ERR "lzyDebug sharefs: d_lookup found deleted inode (nlink=0), invalidating and creating new dentry\n");
-			d_invalidate(lower_dentry);
-			dput(lower_dentry);
-			lower_dentry = NULL;
-		} else {
+		// if (!lower_dentry->d_inode) {
+		// 	printk(KERN_ERR "lzyDebug sharefs: d_lookup found negative dentry, creating new dentry\n");
+		// 	dput(lower_dentry);
+		// 	lower_dentry = NULL;
+		// } else if (lower_dentry->d_inode->i_nlink == 0) {
+		// 	printk(KERN_ERR "lzyDebug sharefs: d_lookup found deleted inode (nlink=0), invalidating and creating new dentry\n");
+		// 	d_invalidate(lower_dentry);
+		// 	dput(lower_dentry);
+		// 	lower_dentry = NULL;
+		// } else {
 			goto setup_lower;
-		}
+		// }
 	}
 
 	lower_dentry = d_alloc(lower_dir_dentry, &this);
-	printk(KERN_ERR "CJ sharefs d_lookup lower_dentry d_alloc\n");
+	printk(KERN_ERR "CJ __sharefs_lookup d_alloc\n");
 	if (!lower_dentry) {
 		err = -ENOMEM;
+		printk(KERN_ERR "CJ s__sharefs_lookup d_alloc failed! errno:%d\n", err);
 		goto out;
 	}
 
@@ -347,6 +366,7 @@ out:
 struct dentry *sharefs_override_lookup(struct inode *dir, struct dentry *dentry,
 			     unsigned int flags)
 {
+	printk(KERN_ERR	"CJ sharefs_override_lookup: begin, dentry:%pd:%p\n", dentry, dentry);
 	int err;
 	struct dentry *ret, *parent;
 	struct path lower_parent_path;
@@ -358,6 +378,7 @@ struct dentry *sharefs_override_lookup(struct inode *dir, struct dentry *dentry,
 	saved_cred = sharefs_override_file_fsids(dir, &permission);
 	if (!saved_cred) {
 		ret = ERR_PTR(-ENOMEM);
+		printk(KERN_ERR	"CJ sharefs_override_lookup: 001 error:%d\n", ENOMEM);
 		goto out_err;
 	}
 
@@ -365,16 +386,21 @@ struct dentry *sharefs_override_lookup(struct inode *dir, struct dentry *dentry,
 	err = new_dentry_private_data(dentry);
 	if (err) {
 		ret = ERR_PTR(err);
+		printk(KERN_ERR	"CJ sharefs_override_lookup: 002 error:%d\n", err);
 		goto out;
 	}
 	ret = __sharefs_lookup(dentry, flags, &lower_parent_path);
 	if (IS_ERR(ret)) {
 		sharefs_err("sharefs_lookup error!");
+		printk(KERN_ERR	"CJ sharefs_override_lookup: 003 error\n");
 		goto out;
 	}
 
-	if (ret)
+	if (ret) {
+		printk(KERN_ERR	"CJ sharefs_override_lookup: ret is not null\n");
 		dentry = ret;
+	}
+		
 	if (d_inode(dentry))
 		fsstack_copy_attr_times(d_inode(dentry),
 					sharefs_lower_inode(d_inode(dentry)));
@@ -387,5 +413,6 @@ out:
 out_err:
 	sharefs_put_lower_path(parent, &lower_parent_path);
 	dput(parent);
+	printk(KERN_ERR	"CJ sharefs_override_lookup: end, dentry:%pd:%p, ret:%pd\n", dentry,dentry, ret);
 	return ret;
 }

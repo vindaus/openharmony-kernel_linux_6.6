@@ -28,16 +28,16 @@ static void sharefs_d_release(struct dentry *dentry)
 	 * release resources.
 	 */
 	if (strcmp(dentry->d_name.name, "test1.txt") == 0) {
-		printk(KERN_ERR	"CJ sharefs_d_release begin  dentry:%p,\n",dentry );
+		printk(KERN_ERR	"CJ sharefs_d_release begin  dentry:%pd:%p,\n",dentry ,dentry);
 	}
 
 	if (SHAREFS_D(dentry)) {
 		/* release and reset the lower paths */
 		sharefs_put_reset_lower_path(dentry);
 		free_dentry_private_data(dentry);
-		
+		struct dentry *tmp = dentry;
 		if (strcmp(dentry->d_name.name, "test1.txt") == 0) {
-			printk(KERN_ERR	"CJ sharefs_d_release ok\n");
+			printk(KERN_ERR	"CJ sharefs_d_release ok  dentry:%pd:%p\n", tmp,tmp);
 		}
 	}
 

@@ -73,22 +73,27 @@ static int sharefs_permission(struct mnt_idmap *idmap, struct inode *inode, int 
 
 static int sharefs_override_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
 {
-	unsigned short mode = inode->i_mode;
-  mode >>=6;
+	// unsigned short mode = inode->i_mode;
+	printk(KERN_ERR	"CJ sharefs_override_permission: begin\n");
+	unsigned short mode = sharefs_lower_inode(inode)->i_mode;
+  	mode >>= 6;
 	kuid_t cur_uid = current_fsuid();
 	if (uid_eq(cur_uid, ROOT_UID))
 		return 0;
 
-	if ((mask & ~mode & (MAY_READ | MAY_WRITE | MAY_EXEC)) == 0)
+	if ((mask & ~mode & (MAY_READ | MAY_WRITE | MAY_EXEC)) == 0) {
+		printk(KERN_ERR	"CJ sharefs_override_permission: ok\n");
 		return 0;
+	}
 
+	printk(KERN_ERR	"CJ sharefs_override_permission: end\n");
 	return -EACCES;
 }
 
 static int sharefs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
 			 umode_t mode, bool want_excl)
 {
-printk(KERN_ERR	"CJ sharefs_create: begin! %pd d_inode=%p nlink=%d , icount:%d want_excl:%d\n", dentry, dentry->d_inode,
+printk(KERN_ERR	"CJ sharefs_create: begin! %pd:%p, d_inode=%p nlink=%d , icount:%d want_excl:%d\n", dentry, dentry, dentry->d_inode,
        dentry->d_inode ? dentry->d_inode->i_nlink : -1, dentry->d_inode ? dentry->d_inode->i_count.counter : -1, want_excl);
 	int err;
 	struct dentry *lower_dentry;
@@ -107,7 +112,7 @@ printk(KERN_ERR	"CJ sharefs_create: begin! %pd d_inode=%p nlink=%d , icount:%d w
 	lower_dentry = lower_path.dentry;
 	lower_parent_dentry = lock_parent(lower_dentry);
 	if (lower_dentry != NULL) {
-		printk(KERN_ERR	"CJ sharefs_create:vfs_create begin lower_dentry:%p, lower_dentry->d_inode:%p\n", lower_dentry, lower_dentry->d_inode);
+		printk(KERN_ERR	"CJ sharefs_create:vfs_create begin lower_dentry:%pd:%p, lower_dentry->d_inode:%p\n", lower_dentry,lower_dentry, lower_dentry->d_inode);
 	}
 	err = vfs_create(&nop_mnt_idmap, d_inode(lower_parent_dentry), lower_dentry, mode,
 			 want_excl);
@@ -115,14 +120,11 @@ printk(KERN_ERR	"CJ sharefs_create: begin! %pd d_inode=%p nlink=%d , icount:%d w
 			printk(KERN_ERR	"CJ sharefs_create: vfs_create:%d\n", err);
 			goto out;
 	}
-	printk(KERN_ERR	"CJ sharefs_create:vfs_create end lower nlink=%d, icount:%d\n", lower_dentry->d_inode->i_nlink, lower_dentry->d_inode->i_count.counter);
 
 	err = sharefs_interpose(dentry, dir->i_sb, &lower_path);
 	if (err) {
-			printk(KERN_ERR	"CJ sharefs_create: sharefs_interpose\n");
 			goto out;
 	}
-	printk(KERN_ERR	"CJ sharefs_create:sharefs_interpose end lower nlink=%d, icount:%d\n", lower_dentry->d_inode->i_nlink, lower_dentry->d_inode->i_count.counter);
 
 	fsstack_copy_attr_times(dir, sharefs_lower_inode(dir));
 	fsstack_copy_inode_size(dir, d_inode(lower_parent_dentry));
@@ -132,13 +134,14 @@ out:
 	unlock_dir(lower_parent_dentry);
 	sharefs_put_lower_path(dentry, &lower_path);
 	sharefs_revert_fsids(saved_cred);
-printk(KERN_ERR	"CJ sharefs_create: end upper %pd d_inode=%p, lower d_inode=%p\n", dentry, dentry->d_inode, lower_dentry->d_inode);
+printk(KERN_ERR	"CJ sharefs_create: end upper %pd:%p d_inode=%p, lower dentry:%pd:%p d_inode=%p, hash:%d\n", dentry,dentry, dentry->d_inode,lower_dentry, lower_dentry, lower_dentry->d_inode, lower_dentry->d_name.hash);
 printk(KERN_ERR	"CJ sharefs_create:end lower nlink=%d, icount:%d\n", lower_dentry->d_inode->i_nlink, lower_dentry->d_inode->i_count.counter);
 	return err;
 }
 
 static int sharefs_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry, umode_t mode)
 {
+printk(KERN_ERR	"CJ sharefs_mkdir: begin\n");
 	int err;
 	struct dentry *lower_dentry;
 	struct dentry *lower_parent_dentry = NULL;
@@ -158,7 +161,7 @@ static int sharefs_mkdir(struct mnt_idmap *idmap, struct inode *dir, struct dent
 	err = vfs_mkdir(&nop_mnt_idmap, d_inode(lower_parent_dentry), lower_dentry, mode);
 	if (err)
 		goto out;
-
+printk(KERN_ERR	"CJ sharefs_mkdir: succeed!\n");
 	err = sharefs_interpose(dentry, dir->i_sb, &lower_path);
 	if (err)
 		goto out;
@@ -172,12 +175,13 @@ out:
 	unlock_dir(lower_parent_dentry);
 	sharefs_put_lower_path(dentry, &lower_path);
 	sharefs_revert_fsids(saved_cred);
+printk(KERN_ERR	"CJ sharefs_mkdir: end\n");
 	return err;
 }
 
 static int sharefs_unlink(struct inode *dir, struct dentry *dentry)
 {
-  printk(KERN_ERR	"CJ sharefs_unlink: begin! dentry->d_lockref.count:%d\n",dentry->d_lockref.count);
+  printk(KERN_ERR	"CJ sharefs_unlink: begin! dentry:%pd:%p, dentry->d_lockref.count:%d\n",dentry, dentry, dentry->d_lockref.count);
 
 	printk(KERN_ERR	"CJ sharefs_unlink: begin! file upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dentry->d_inode->i_nlink, dentry->d_inode->i_count.counter, sharefs_lower_inode(dentry->d_inode)->i_nlink, sharefs_lower_inode(dentry->d_inode)->i_count.counter);
 	printk(KERN_ERR	"CJ sharefs_unlink: begin! dir upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dir->i_nlink, dir->i_count.counter, sharefs_lower_inode(dir)->i_nlink, sharefs_lower_inode(dir)->i_count.counter);
@@ -197,14 +201,20 @@ static int sharefs_unlink(struct inode *dir, struct dentry *dentry)
 
 	sharefs_get_lower_path(dentry, &lower_path);
 	lower_dentry = lower_path.dentry;
-	printk(KERN_ERR	"CJ sharefs_unlink: begin! upper %pd d_inode=%p, lower d_inode=%p\n", dentry, dentry->d_inode, lower_dentry->d_inode);
+	printk(KERN_ERR	"CJ sharefs_unlink: begin! upper dentry:%pd:%p, d_inode=%p, lower_dentry:%pd:%p lower d_inode=%p\n", dentry,dentry, dentry->d_inode, lower_dentry, lower_dentry,lower_dentry->d_inode);
 	dget(lower_dentry);
 	lower_dir_dentry = lock_parent(lower_dentry);
 	err = vfs_unlink(&nop_mnt_idmap, lower_dir_inode, lower_dentry, NULL);
 	if (err)
 		goto out;
 
+	/* Invalidate lower_dentry from cache immediately after unlink, before unlock */
+	/* This ensures the dentry is removed from parent's hash list before anyone can find it */
+	d_invalidate(lower_dentry);
+
+	/* Clean up upper dentry */
 	d_drop(dentry);
+	sharefs_reset_lower_path(dentry);
 	if (dentry->d_inode) {
 		clear_nlink(dentry->d_inode);
 	}
@@ -218,7 +228,7 @@ static int sharefs_unlink(struct inode *dir, struct dentry *dentry)
   printk(KERN_ERR	"CJ sharefs_unlink: succeed! upper d_lockref.count:%d, lower d_lockref.count:%d\n",dentry->d_lockref.count, lower_dentry->d_lockref.count);
   printk(KERN_ERR	"CJ sharefs_unlink: succeed! file upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dentry->d_inode->i_nlink, dentry->d_inode->i_count.counter, sharefs_lower_inode(dentry->d_inode)->i_nlink, sharefs_lower_inode(dentry->d_inode)->i_count.counter);
   printk(KERN_ERR	"CJ sharefs_unlink: succeed! dir upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dir->i_nlink, dir->i_count.counter, sharefs_lower_inode(dir)->i_nlink, sharefs_lower_inode(dir)->i_count.counter);
-	printk(KERN_ERR	"CJ sharefs_unlink: succeed! upper %pd d_inode=%p, lower d_inode=%p\n", dentry, dentry->d_inode, lower_dentry->d_inode);
+  printk(KERN_ERR	"CJ sharefs_unlink: succeed! upper dentry %pd :%p d_inode=%p, lower dentry:%pd:%p d_inode=%p\n", dentry,dentry, dentry->d_inode, lower_dentry, lower_dentry,lower_dentry->d_inode);
 out:
 	unlock_dir(lower_dir_dentry);
 	dput(lower_dentry);
@@ -226,12 +236,13 @@ out:
 	sharefs_revert_fsids(saved_cred);
 
 	if (dentry != NULL &&  lower_dentry != NULL) {
-		printk(KERN_ERR	"CJ sharefs_unlink: end0! upper %pd d_inode=%p, lower d_inode=%p\n", dentry, dentry->d_inode, lower_dentry->d_inode);
-  	printk(KERN_ERR	"CJ sharefs_unlink: end0! upper d_lockref.count:%d, lower d_lockref.count:%d\n",dentry->d_lockref.count, lower_dentry->d_lockref.count);
+		printk(KERN_ERR	"CJ sharefs_unlink: end! upper dentry %pd :%p d_inode=%p, lower dentry: %pd :%p d_inode=%p\n", dentry, dentry, dentry->d_inode, lower_dentry,lower_dentry, lower_dentry->d_inode);
+  	printk(KERN_ERR	"CJ sharefs_unlink: end! upper d_lockref.count:%d, lower d_lockref.count:%d\n",dentry->d_lockref.count, lower_dentry->d_lockref.count);
+		printk(KERN_ERR	"CJ sharefs_unlink: end! upper d_flags:%08x i_opflags:%08x, i_flags:%08x, lower:d_flags:%08x, i_opflags:%08x, i_flags:%08x\n",
+						dentry->d_flags, dentry->d_inode->i_opflags, dentry->d_inode->i_flags,
+						lower_dentry->d_flags, lower_dentry->d_inode->i_opflags, lower_dentry->d_inode->i_flags);
 	}
 
-  // printk(KERN_ERR	"CJ sharefs_unlink: end file upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dir->i_nlink, dir->i_count.counter, sharefs_lower_inode(dir)->i_nlink, sharefs_lower_inode(dir)->i_count.counter);
-	// printk(KERN_ERR	"CJ sharefs_unlink: end! dir upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dir->i_nlink, dir->i_count.counter, sharefs_lower_inode(dir)->i_nlink, sharefs_lower_inode(dir)->i_count.counter);
 	return err;
 }
 
@@ -262,6 +273,7 @@ static int sharefs_rmdir(struct inode *dir, struct dentry *dentry)
 	printk(KERN_ERR	"CJ sharefs_rmdir: drop brfore! file upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dentry->d_inode->i_nlink, dentry->d_inode->i_count.counter, sharefs_lower_inode(dentry->d_inode)->i_nlink, sharefs_lower_inode(dentry->d_inode)->i_count.counter);
 	printk(KERN_ERR	"CJ sharefs_rmdir: drop brfore! dir upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", dir->i_nlink, dir->i_count.counter, sharefs_lower_inode(dir)->i_nlink, sharefs_lower_inode(dir)->i_count.counter);
 	d_drop(dentry);
+	sharefs_reset_lower_path(dentry);
 	if (dentry->d_inode)
 		clear_nlink(dentry->d_inode);
 	fsstack_copy_attr_times(dir, lower_dir_dentry->d_inode);
@@ -282,6 +294,8 @@ static int sharefs_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct
 				struct inode *new_dir, struct dentry *new_dentry,
 				unsigned int flags)
 {
+printk(KERN_ERR	"CJ sharefs_rename: begin! old_dentry->d_lockref.count:%d, new_dentry->d_lockref.count:%d\n",old_dentry->d_lockref.count, new_dentry->d_lockref.count);
+
 	int err;
 	struct dentry *lower_old_dentry = NULL;
 	struct dentry *lower_new_dentry = NULL;
@@ -331,6 +345,10 @@ static int sharefs_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct
 	if (err)
 		goto out;
 
+	/* Clean up old_dentry's lower_path since it has been moved */
+	d_drop(old_dentry);
+	sharefs_reset_lower_path(old_dentry);
+
 	fsstack_copy_attr_all(new_dir, lower_new_dir_dentry->d_inode);
 	fsstack_copy_inode_size(new_dir, lower_new_dir_dentry->d_inode);
 	if (new_dir != old_dir) {
@@ -340,13 +358,32 @@ static int sharefs_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct
 					lower_old_dir_dentry->d_inode);
 	}
 
+  printk(KERN_ERR	"CJ sharefs_rename: succeed! old upper d_lockref.count:%d, lower d_lockref.count:%d\n",old_dentry->d_lockref.count, lower_old_dentry->d_lockref.count);
+  printk(KERN_ERR	"CJ sharefs_rename: succeed! old file upper nlink:%d, upper icount:%d; lower nlink:%d, lower icount:%d \n", old_dentry->d_inode->i_nlink, old_dentry->d_inode->i_count.counter, sharefs_lower_inode(old_dentry->d_inode)->i_nlink, sharefs_lower_inode(old_dentry->d_inode)->i_count.counter);
+  printk(KERN_ERR	"CJ sharefs_rename: succeed! old upper dentry %pd:%p d_inode=%p, lower dentry:%pd :%p, d_inode=%p\n", old_dentry,old_dentry, old_dentry->d_inode, lower_old_dentry, lower_old_dentry,lower_old_dentry->d_inode);
+
 out:
 	unlock_rename(lower_old_dir_dentry, lower_new_dir_dentry);
+	/* Invalidate lower_old_dentry from cache after unlock to ensure it's removed */
+	if (!err && lower_old_dentry) {
+		d_invalidate(lower_old_dentry);
+	}
 	dput(lower_old_dir_dentry);
 	dput(lower_new_dir_dentry);
 	sharefs_put_lower_path(old_dentry, &lower_old_path);
 	sharefs_put_lower_path(new_dentry, &lower_new_path);
 	sharefs_revert_fsids(saved_cred);
+
+	if (old_dentry != NULL &&  lower_old_dentry != NULL) {
+		printk(KERN_ERR	"CJ sharefs_rename: end! upper dentry %pd:%p, d_inode=%p, lower dentry %pd:%p,  d_inode=%p\n", old_dentry,old_dentry, old_dentry->d_inode, lower_old_dentry,lower_old_dentry, lower_old_dentry->d_inode);
+  	printk(KERN_ERR	"CJ sharefs_rename: end! upper d_lockref.count:%d, lower d_lockref.count:%d\n",old_dentry->d_lockref.count, lower_old_dentry->d_lockref.count);
+		if (old_dentry->d_inode != NULL && lower_old_dentry->d_inode != NULL) {
+			printk(KERN_ERR	"CJ sharefs_rename: end! upper d_flags:%08x i_opflags:%08x, i_flags:%08x, lower:d_flags:%08x, i_opflags:%08x, i_flags:%08x\n",
+						old_dentry->d_flags, old_dentry->d_inode->i_opflags, old_dentry->d_inode->i_flags,
+						lower_old_dentry->d_flags, lower_old_dentry->d_inode->i_opflags, lower_old_dentry->d_inode->i_flags);
+
+		}	
+	}
 	return err;
 }
 

@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: GPL-2.0-only
+config SHAREFS_KUNIT_TESTS
+	tristate "KUnit tests for SHAREFS filesystem" if !KUNIT_ALL_TESTS
+	depends on SHARE_FS && KUNIT
+	default KUNIT_ALL_TESTS
+	help
+	  This builds unit tests for SHAREFS filesystem functionality.
+	  For more information on KUnit and unit tests in general, please see
+	  the KUnit documentation in Documentation/dev-tools/kunit/.
+
+	  If unsure, say N.

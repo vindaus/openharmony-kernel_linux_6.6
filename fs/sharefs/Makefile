@@ -6,6 +6,10 @@ ccflags-y += -I$(src) -Werror -Wall
 export CONFIG_SHARE_FS := m
 KDIR ::= /lib/modules/$(shell uname -r)/build
 PWD := $(shell pwd)
+
+# Add KUnit test support
+obj-$(CONFIG_SHAREFS_KUNIT_TESTS) += test_sharefs_create.o
+
 all:
 	$(MAKE) -C $(KDIR) M=$(PWD) modules
 clean:
