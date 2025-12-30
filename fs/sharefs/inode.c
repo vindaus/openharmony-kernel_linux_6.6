@@ -10,9 +10,7 @@
  */
 
 #include "sharefs.h"
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
 #include "authentication.h"
-#endif
 
 static int sharefs_getattr(struct mnt_idmap *idmap, const struct path *path, struct kstat *stat, 
                           u32 request_mask, unsigned int flags)
@@ -76,7 +74,6 @@ static int sharefs_permission(struct mnt_idmap *idmap, struct inode *inode, int 
 	return -EACCES;
 }
 
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
 static int sharefs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
 			 umode_t mode, bool want_excl)
 {
@@ -158,6 +155,14 @@ static int sharefs_unlink(struct inode *dir, struct dentry *dentry)
 	struct inode *lower_dir_inode = sharefs_lower_inode(dir);
 	struct dentry *lower_dir_dentry = NULL;
 	struct path lower_path;
+	const struct cred *saved_cred = NULL;
+	__u16 child_perm;
+
+	saved_cred = sharefs_override_file_fsids(dir, &child_perm);
+	if (!saved_cred) {
+			err = -ENOMEM;
+			return err;
+ 	}
 
 	sharefs_get_lower_path(dentry, &lower_path);
 	lower_dentry = lower_path.dentry;
@@ -177,6 +182,7 @@ out:
 	unlock_dir(lower_dir_dentry);
 	dput(lower_dentry);
 	sharefs_put_lower_path(dentry, &lower_path);
+	sharefs_revert_fsids(saved_cred);
 	return err;
 }
 
@@ -186,6 +192,14 @@ static int sharefs_rmdir(struct inode *dir, struct dentry *dentry)
 	struct dentry *lower_dentry;
 	struct dentry *lower_dir_dentry;
 	struct path lower_path;
+	const struct cred *saved_cred = NULL;
+	__u16 child_perm;
+	
+	saved_cred = sharefs_override_file_fsids(dir, &child_perm);
+	if (!saved_cred) {
+		err = -ENOMEM;
+		return err;
+	}
 
 	sharefs_get_lower_path(dentry, &lower_path);
 	lower_dentry = lower_path.dentry;
@@ -204,6 +218,7 @@ static int sharefs_rmdir(struct inode *dir, struct dentry *dentry)
 out:
 	unlock_dir(lower_dir_dentry);
 	sharefs_put_lower_path(dentry, &lower_path);
+	sharefs_revert_fsids(saved_cred);
 	return err;
 }
 
@@ -219,9 +234,17 @@ static int sharefs_rename(struct mnt_idmap *idmap, struct inode *old_dir, struct
 	struct dentry *trap = NULL;
 	struct path lower_old_path, lower_new_path;
 	struct renamedata rename_data;
+	const struct cred *saved_cred = NULL;
+	__u16 child_perm;
 
 	if (flags)
 		return -EINVAL;
+
+	saved_cred = sharefs_override_file_fsids(old_dir, &child_perm);
+	if (!saved_cred) {
+		err = -ENOMEM;
+		return err;
+	}
 
 	sharefs_get_lower_path(old_dentry, &lower_old_path);
 	sharefs_get_lower_path(new_dentry, &lower_new_path);
@@ -267,9 +290,9 @@ out:
 	dput(lower_new_dir_dentry);
 	sharefs_put_lower_path(old_dentry, &lower_old_path);
 	sharefs_put_lower_path(new_dentry, &lower_new_path);
+	sharefs_revert_fsids(saved_cred);
 	return err;
 }
-#endif
 
 static int sharefs_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct iattr *ia)
 {
@@ -359,14 +382,20 @@ const struct inode_operations sharefs_dir_iops = {
 	.getattr	= sharefs_getattr,
 	.listxattr	= sharefs_listxattr,
 	.setattr	= sharefs_setattr,
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
+};
+
+const struct inode_operations sharefs_dir_override_iops = {
+	.lookup		= sharefs_lookup,
+	.permission	= sharefs_permission,
+	.getattr	= sharefs_getattr,
+	.listxattr	= sharefs_listxattr,
+	.setattr	= sharefs_setattr,
 	.unlink		= sharefs_unlink,
 	.rmdir		= sharefs_rmdir,
 	.rename		= sharefs_rename,
 	.create		= sharefs_create,
 	.mkdir		= sharefs_mkdir,
-#endif
-};
+}
 
 const struct inode_operations sharefs_main_iops = {
 	.permission	= sharefs_permission,

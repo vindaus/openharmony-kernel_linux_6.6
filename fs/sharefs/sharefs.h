@@ -73,6 +73,7 @@ extern const struct file_operations sharefs_main_fops;
 extern const struct file_operations sharefs_dir_fops;
 extern const struct inode_operations sharefs_main_iops;
 extern const struct inode_operations sharefs_dir_iops;
+extern const struct inode_operations sharefs_dir_override_iops;
 extern const struct inode_operations sharefs_symlink_iops;
 extern const struct super_operations sharefs_sops;
 extern const struct dentry_operations sharefs_dops;

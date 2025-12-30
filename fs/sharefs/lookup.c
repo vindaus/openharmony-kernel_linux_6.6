@@ -109,9 +109,15 @@ struct inode *sharefs_iget(struct super_block *sb, struct inode *lower_inode)
 
 	atomic64_inc(&inode->i_version);
 
+	struct sharefs_sb_info *sbi = SHAREFS_SB(sb);
+
 	/* use different set of inode ops for symlinks & directories */
-	if (S_ISDIR(lower_inode->i_mode))
-		inode->i_op = &sharefs_dir_iops;
+	if (sbi && S_ISDIR(lower_inode->i_mode))
+		if (sbi->override_support_delete) {
+			inode->i_op = &sharefs_dir_override_iops;
+		} else {
+			inode->i_op = &sharefs_dir_iops;
+		}
 	else if (S_ISLNK(lower_inode->i_mode))
 		inode->i_op = &sharefs_symlink_iops;
 	else
