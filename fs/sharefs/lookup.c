@@ -207,7 +207,6 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 	struct dentry *lower_dentry;
 	const char *name;
 	struct path lower_path;
-	struct qstr this;
 	struct dentry *ret_dentry = NULL;
 
 	/* must initialize dentry operations */
@@ -244,29 +243,14 @@ static struct dentry *__sharefs_lookup(struct dentry *dentry,
 	if (err && err != -ENOENT)
 		goto out;
 
-	/* instantiate a new negative dentry */
-	this.name = name;
-	this.len = strlen(name);
-	this.hash = full_name_hash(lower_dir_dentry, this.name, this.len);
-	lower_dentry = d_lookup(lower_dir_dentry, &this);
-	if (lower_dentry)
-		goto setup_lower;
-
-	lower_dentry = d_alloc(lower_dir_dentry, &this);
-	if (!lower_dentry) {
-		err = -ENOMEM;
+	lower_dentry = lookup_one_len_unlocked(name, lower_dir_dentry, dentry->d_name.len);
+	if (IS_ERR(lower_dentry)) {
+		err = PTR_ERR(lower_dentry);
+		sharefs_err("lookup_one_len_unlocked error:%d", err);
+		ret_dentry = lower_dentry;
 		goto out;
 	}
 
-	/*
-	 * Calling ->lookup instead of d_add will give the lower fs a chance
-	 * to allocate the d_fsdata field but will still instantiate and hash the
-	 * lower_dentry. Without this, sharefs could not stack on top of itself.
-	 */
-	d_inode(lower_dir_dentry)->i_op->lookup(d_inode(lower_dir_dentry),
-						lower_dentry, flags);
-
-setup_lower:
 	lower_path.dentry = lower_dentry;
 	lower_path.mnt = mntget(lower_dir_mnt);
 	sharefs_set_lower_path(dentry, &lower_path);
@@ -291,20 +275,9 @@ struct dentry *sharefs_lookup(struct inode *dir, struct dentry *dentry,
 	int err;
 	struct dentry *ret, *parent;
 	struct path lower_parent_path;
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
-	const struct cred *saved_cred = NULL;
-	__u16 permission;
-#endif
 
 	parent = dget_parent(dentry);
 	sharefs_get_lower_path(parent, &lower_parent_path);
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
-	saved_cred = sharefs_override_file_fsids(dir, &permission);
-	if (!saved_cred) {
-		ret = ERR_PTR(-ENOMEM);
-		goto out_err;
-	}
-#endif
 
 	/* allocate dentry private data.  We free it in ->d_release */
 	err = new_dentry_private_data(dentry);
@@ -328,10 +301,53 @@ struct dentry *sharefs_lookup(struct inode *dir, struct dentry *dentry,
 				sharefs_lower_inode(d_inode(parent)));
 	fixup_perm_from_level(d_inode(parent), dentry);
 out:
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
+	sharefs_put_lower_path(parent, &lower_parent_path);
+	dput(parent);
+	return ret;
+}
+
+struct dentry *sharefs_override_lookup(struct inode *dir, struct dentry *dentry,
+			     unsigned int flags)
+{
+	int err;
+	struct dentry *ret, *parent;
+	struct path lower_parent_path;
+
+	const struct cred *saved_cred = NULL;
+	__u16 permission;
+
+	parent = dget_parent(dentry);
+	sharefs_get_lower_path(parent, &lower_parent_path);
+
+	saved_cred = sharefs_override_file_fsids(dir, &permission);
+	if (!saved_cred) {
+		ret = ERR_PTR(-ENOMEM);
+		goto out_err;
+	}
+
+	/* allocate dentry private data.  We free it in ->d_release */
+	err = new_dentry_private_data(dentry);
+	if (err) {
+		ret = ERR_PTR(err);
+		goto out;
+	}
+	ret = __sharefs_lookup(dentry, flags, &lower_parent_path);
+	if (IS_ERR(ret)) {
+		sharefs_err("sharefs_lookup error!");
+		goto out;
+	}
+	
+	if (ret)
+		dentry = ret;
+	if (d_inode(dentry))
+		fsstack_copy_attr_times(d_inode(dentry),
+					sharefs_lower_inode(d_inode(dentry)));
+	/* update parent directory's atime */
+	fsstack_copy_attr_atime(d_inode(parent),
+				sharefs_lower_inode(d_inode(parent)));
+out:
 	sharefs_revert_fsids(saved_cred);
 out_err:
-#endif
 	sharefs_put_lower_path(parent, &lower_parent_path);
 	dput(parent);
 	return ret;

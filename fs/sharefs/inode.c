@@ -57,10 +57,7 @@ out:
 
 static int sharefs_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
 {
-#ifdef CONFIG_SHAREFS_SUPPORT_OVERRIDE
-	return 0;
-#endif
-	unsigned short mode = inode->i_mode;
+	unsigned short mode = sharefs_lower_inode(inode)->i_mode;
 	kuid_t cur_uid = current_fsuid();
 	if (uid_eq(cur_uid, ROOT_UID))
 		return 0;
@@ -76,7 +73,21 @@ static int sharefs_permission(struct mnt_idmap *idmap, struct inode *inode, int 
 	return -EACCES;
 }
 
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
+static int sharefs_override_permission(struct mnt_idmap *idmap, struct inode *inode, int mask)
+{
+	unsigned short mode = sharefs_lower_inode(inode)->i_mode;
+	mode >>= 6;
+	kuid_t cur_uid = current_fsuid();
+	if (uid_eq(cur_uid, ROOT_UID)) {
+		return 0;
+	}
+
+	if ((mask & ~mode & (MAY_READ | MAY_WRITE | MAY_EXEC)) == 0) {
+		return 0;
+	}
+	return -EACCES;
+}
+
 static int sharefs_create(struct mnt_idmap *idmap, struct inode *dir, struct dentry *dentry,
 			 umode_t mode, bool want_excl)
 {
@@ -359,13 +370,19 @@ const struct inode_operations sharefs_dir_iops = {
 	.getattr	= sharefs_getattr,
 	.listxattr	= sharefs_listxattr,
 	.setattr	= sharefs_setattr,
-#ifdef CONFIG_SHAREFS_SUPPORT_WRITE
+};
+
+const struct inode_operations sharefs_dir_override_iops = {
+	.lookup		= sharefs_override_lookup,
+	.permission	= sharefs_override_permission,
+	.getattr	= sharefs_getattr,
+	.listxattr	= sharefs_listxattr,
+	.setattr	= sharefs_setattr,
 	.unlink		= sharefs_unlink,
 	.rmdir		= sharefs_rmdir,
 	.rename		= sharefs_rename,
 	.create		= sharefs_create,
 	.mkdir		= sharefs_mkdir,
-#endif
 };
 
 const struct inode_operations sharefs_main_iops = {
