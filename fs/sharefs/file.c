@@ -28,9 +28,18 @@ static int sharefs_readdir(struct file *file, struct dir_context *ctx)
 
 static int sharefs_open(struct inode *inode, struct file *file)
 {
+printk(KERN_ERR	"CJ sharefs_open: begin!\n");
 	int err = 0;
 	struct file *lower_file = NULL;
 	struct path lower_path;
+	const struct cred *saved_cred = NULL;
+	__u16 child_perm;
+
+	saved_cred = sharefs_override_file_fsids(inode, &child_perm);
+	if (!saved_cred) {
+		err = -ENOMEM;
+		return err;
+	}
 
 	/* don't open unhashed/deleted files */
 	if (d_unhashed(file->f_path.dentry)) {
@@ -72,6 +81,8 @@ static int sharefs_open(struct inode *inode, struct file *file)
 		inode->i_mode = mode;
 	}
 out_err:
+	sharefs_revert_fsids(saved_cred);
+printk(KERN_ERR	"CJ sharefs_open: end!\n");
 	return err;
 }
 
